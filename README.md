@@ -9,9 +9,23 @@
 
 ---
 
+## Why Lazarus Library instead of existing retry frameworks?
+
+I wanted failures to remain visible and recoverable after a method exhausts its retries, without repeating payload capture and replay plumbing in every service.
+
+| Alternative | Where it fits | Why Lazarus |
+| --- | --- | --- |
+| [Spring Retry](https://github.com/spring-projects/spring-retry) | Method-level retries and recovery callbacks | Lazarus packages durable failed-payload capture and later reprocessing into an annotation-driven workflow. Spring Retry can achieve similar behavior with custom recovery code. |
+| [Resilience4j](https://resilience4j.readme.io/) | Retries, circuit breakers, bulkheads and rate limiting | Lazarus focuses on recovering business events after retries are exhausted, not replacing resilience patterns. |
+| [Spring Kafka retry topics and DLT](https://docs.spring.io/spring-kafka/reference/retrytopic/how-the-pattern-works.html) | Durable Kafka-specific retry and recovery | Lazarus starts at an annotated business method and records failures for inspection and reprocessing; Kafka-native recovery remains a good choice for Kafka consumers. |
+
+**When I'd use it:** when a failed business operation needs a durable record and a recovery path. For ordinary transient errors, existing retry libraries may be all I need. Payload security, retention, transaction boundaries and replay idempotency still need application-level attention.
+
+---
+
 ## The Problem with Spring Retry
 
-`@Retryable` and Spring Retry are excellent for transient faults — network blips, brief DB unavailability. But they have a fundamental constraint: they retry **synchronously**, in the same thread, within the same request lifecycle. If all retries are exhausted, the exception propagates and **the payload is gone**.
+`@Retryable` and Spring Retry are excellent for transient faults — network blips, brief DB unavailability. But they have a fundamental constraint: they retry **synchronously**, in the same thread, within the same request lifecycle. If retries are exhausted and no recovery callback or other persistence mechanism handles the failure, the exception propagates and the payload may no longer be available for replay.
 
 This means:
 - Failed business events vanish silently.
